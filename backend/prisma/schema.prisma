@@ -1,0 +1,132 @@
+// Kitabxana idarəetmə sistemi - verilənlər bazası sxemi (MySQL)
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum CopyStatus {
+  AVAILABLE
+  LOANED
+  HELD
+}
+
+enum ReservationStatus {
+  WAITING
+  HELD
+  FULFILLED
+  CANCELLED
+  EXPIRED
+}
+
+enum BookRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FULFILLED
+  CANCELLED
+}
+
+model Book {
+  id           Int           @id @default(autoincrement())
+  title        String
+  author       String
+  isbn         String        @unique
+  description  String?       @db.Text
+  coverUrl     String?       @db.VarChar(1000)
+  copies       Copy[]
+  reservations Reservation[]
+  bookRequests BookRequest[]
+  createdAt    DateTime      @default(now())
+
+  @@index([title])
+  @@index([author])
+}
+
+model Copy {
+  id              Int         @id @default(autoincrement())
+  inventoryNumber String      @unique
+  bookId          Int
+  book            Book        @relation(fields: [bookId], references: [id])
+  status          CopyStatus  @default(AVAILABLE)
+  holdExpiresAt   DateTime?
+  heldReservation Reservation? @relation("CopyHold")
+  loans           Loan[]
+  createdAt       DateTime    @default(now())
+
+  @@index([bookId, status])
+}
+
+model Member {
+  id           Int           @id @default(autoincrement())
+  firstName    String
+  lastName     String
+  email        String        @unique
+  passwordHash String
+  fineBalance  Decimal       @default(0.00) @db.Decimal(10, 2)
+  loans        Loan[]
+  reservations Reservation[]
+  bookRequests BookRequest[]
+  createdAt    DateTime      @default(now())
+}
+
+// Kitabxanaçı hesabı - ayrı giriş paneli üçün.
+model Librarian {
+  id           Int      @id @default(autoincrement())
+  firstName    String
+  lastName     String
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+}
+
+model Loan {
+  id         Int       @id @default(autoincrement())
+  copyId     Int
+  copy       Copy      @relation(fields: [copyId], references: [id])
+  memberId   Int
+  member     Member    @relation(fields: [memberId], references: [id])
+  loanedAt   DateTime  @default(now())
+  dueAt      DateTime
+  returnedAt DateTime?
+  extended   Boolean   @default(false)
+  fineAmount Decimal   @default(0.00) @db.Decimal(10, 2)
+
+  @@index([memberId, returnedAt])
+  @@index([copyId, returnedAt])
+}
+
+model Reservation {
+  id            Int               @id @default(autoincrement())
+  bookId        Int
+  book          Book              @relation(fields: [bookId], references: [id])
+  memberId      Int
+  member        Member            @relation(fields: [memberId], references: [id])
+  status        ReservationStatus @default(WAITING)
+  heldCopyId    Int?              @unique
+  heldCopy      Copy?             @relation("CopyHold", fields: [heldCopyId], references: [id])
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@index([bookId, status, createdAt])
+  @@index([memberId, bookId, status])
+}
+
+// Yeni: oxucu boş nüsxəsi olan kitaba sorğu göndərir, kitabxanaçı təsdiqlədikdən
+// sonra oxucu gəlib kitabı götürəndə "götürdü" (fulfill) edilir (US-4 ilə inteqrasiya).
+model BookRequest {
+  id        Int               @id @default(autoincrement())
+  bookId    Int
+  book      Book              @relation(fields: [bookId], references: [id])
+  memberId  Int
+  member    Member            @relation(fields: [memberId], references: [id])
+  status    BookRequestStatus @default(PENDING)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@index([bookId, status])
+  @@index([memberId, bookId, status])
+}
